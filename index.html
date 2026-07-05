@@ -303,7 +303,7 @@
           else currentState = 0;
           activeFingersCount = 0;
           zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
-          if (zeroFingerStreak >= 3) readyForSpreadFromZero = true;
+          if (zeroFingerStreak >= 1) readyForSpreadFromZero = true;
           setDebug("Camera Active. Show your hand!");
         }
         return;
@@ -401,7 +401,7 @@
       
       if (activeFingersCount === 0) {
         zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
-        if (zeroFingerStreak >= 3) readyForSpreadFromZero = true;
+        if (zeroFingerStreak >= 1) readyForSpreadFromZero = true;
       } else {
         zeroFingerStreak = 0;
       }
