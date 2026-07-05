@@ -217,6 +217,7 @@
           vec3 normal = normalize(vec3((hLeft - hRight) * 17.0, (hDown - hUp) * 17.0, 1.0));
 
           vec2 refractUV = clamp(vUv + normal.xy * 0.048, 0.0, 1.0);
+          refractUV.x = 1.0 - refractUV.x;
           float r = texture2D(uVideoTexture, clamp(refractUV + normal.xy * 0.003, 0.0, 1.0)).r;
           float g = texture2D(uVideoTexture, refractUV).g;
           float b = texture2D(uVideoTexture, clamp(refractUV - normal.xy * 0.003, 0.0, 1.0)).b;
@@ -244,11 +245,15 @@
     displayScene.add(new THREE.Mesh(quadGeo, displayMaterial));
 
     const fingertipIndices = [4, 8, 12, 16, 20];
+    const fingerPalmThresholds = [0.09, 0.1, 0.095, 0.088, 0.08];
+    const fingerLiftThresholds = [0.0, 0.012, 0.009, 0.005, 0.002];
+    const fingerShapeThresholds = [0.0, 0.92, 0.9, 0.86, 0.82];
     const fingerVectors = Array.from({ length: 5 }, () => new THREE.Vector4(-10, -10, 0, 0));
     const pointerState = Array.from({ length: 5 }, () => ({
       current: new THREE.Vector2(0.5, 0.5),
       previous: new THREE.Vector2(0.5, 0.5)
     }));
+    const extendedFingerGrace = new Uint8Array(5);
 
     const interactionCenter = new THREE.Vector2(0.5, 0.5);
     const splashCenter = new THREE.Vector2(0.5, 0.5);
@@ -257,7 +262,8 @@
     let blastStrength = 0;
     let usingCamera = false;
     let activeFingersCount = 0;
-    let grabReleaseWindow = 0;
+    let zeroFingerStreak = 0;
+    let readyForSpreadFromZero = true;
 
     function setDebug(message) { debugInfo.textContent = message; }
 
@@ -266,7 +272,6 @@
       releaseFrames = 15;
       blastStrength = 1.0;
       splashCenter.copy(center);
-      grabReleaseWindow = 0;
     }
 
     async function initCameraStream() {
@@ -294,10 +299,11 @@
     hands.onResults((results) => {
       if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
         if (usingCamera) {
-          if (grabReleaseWindow > 0) triggerSplash(interactionCenter);
-          else if (releaseFrames > 0) currentState = 2;
+          if (releaseFrames > 0) currentState = 2;
           else currentState = 0;
           activeFingersCount = 0;
+          zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
+          if (zeroFingerStreak >= 3) readyForSpreadFromZero = true;
           setDebug("Camera Active. Show your hand!");
         }
         return;
@@ -314,12 +320,38 @@
       for (let i = 0; i < 5; i++) {
         const tipIdx = fingertipIndices[i];
         const tip = landmarks[tipIdx];
+        const pipIdx = tipIdx === 4 ? 3 : tipIdx - 2;
+        const pip = landmarks[pipIdx];
+        const mcpIdx = tipIdx === 4 ? 2 : tipIdx - 3;
+        const mcp = landmarks[mcpIdx];
         const distToPalm = Math.hypot(tip.x - palmRef.x, tip.y - palmRef.y);
+        const targetX = 1.0 - tip.x;
+        const targetY = 1.0 - tip.y;
+        let isExtended = false;
 
-        if (distToPalm > 0.15) {
-          const targetX = tip.x;
-          const targetY = 1.0 - tip.y;
+        if (tipIdx === 4) {
+          const thumbSpread = Math.hypot(tip.x - landmarks[2].x, tip.y - landmarks[2].y);
+          isExtended = thumbSpread > 0.1 && distToPalm > fingerPalmThresholds[i];
+        } else {
+          const verticalOpen = tip.y < pip.y - fingerLiftThresholds[i];
+          const distanceOpen = distToPalm > fingerPalmThresholds[i];
+          const tipToPip = Math.hypot(tip.x - pip.x, tip.y - pip.y);
+          const pipToMcp = Math.hypot(pip.x - mcp.x, pip.y - mcp.y);
+          const fingerShape = tipToPip / Math.max(pipToMcp, 0.0001);
+          const shapeOpen = fingerShape > fingerShapeThresholds[i];
+          isExtended = distanceOpen && (verticalOpen || shapeOpen);
 
+          if (!isExtended && extendedFingerGrace[i] > 0) {
+            const softVertical = tip.y < pip.y + 0.006;
+            const softDistance = distToPalm > fingerPalmThresholds[i] - 0.012;
+            const softShape = fingerShape > fingerShapeThresholds[i] - 0.08;
+            isExtended = softDistance && (softVertical || softShape);
+          }
+        }
+
+        extendedFingerGrace[i] = isExtended ? 3 : Math.max(extendedFingerGrace[i] - 1, 0);
+
+        if (isExtended) {
           pointerState[i].current.x += (targetX - pointerState[i].current.x) * 0.3;
           pointerState[i].current.y += (targetY - pointerState[i].current.y) * 0.3;
 
@@ -350,27 +382,28 @@
         }
         const avgDist = sumDistToCenter / activeFingersCount;
 
-        const isGrabPose = activeFingersCount >= 2 && avgDist < 0.08;
-        const isReleasePose = activeFingersCount < 2 || avgDist > 0.095;
-
-        if (isGrabPose) {
+        if (readyForSpreadFromZero && activeFingersCount >= 3) {
+          triggerSplash(interactionCenter);
+          readyForSpreadFromZero = false;
+          zeroFingerStreak = 0;
+        } else if (activeFingersCount >= 2 && avgDist < 0.08) {
           currentState = 1;
           releaseFrames = 0;
-          grabReleaseWindow = 10;
-        } else if (grabReleaseWindow > 0 && isReleasePose) {
-          triggerSplash(interactionCenter);
         } else if (releaseFrames > 0) {
           currentState = 2;
         } else {
           currentState = 0;
-          if (grabReleaseWindow > 0) {
-            grabReleaseWindow -= 1;
-          }
         }
       } else {
-        if (grabReleaseWindow > 0) triggerSplash(interactionCenter);
-        else if (releaseFrames > 0) currentState = 2;
+        if (releaseFrames > 0) currentState = 2;
         else currentState = 0;
+      }
+      
+      if (activeFingersCount === 0) {
+        zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
+        if (zeroFingerStreak >= 3) readyForSpreadFromZero = true;
+      } else {
+        zeroFingerStreak = 0;
       }
 
       setDebug(`Fingers: ${activeFingersCount} | State: ${currentState === 0 ? "Move" : currentState === 1 ? "GRAB" : "SPLASH!"} | Dist: ${activeFingersCount > 0 ? (sumDistToCenter / activeFingersCount).toFixed(3) : "0.000"}`);
