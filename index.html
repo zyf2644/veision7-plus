@@ -262,8 +262,8 @@
     let blastStrength = 0;
     let usingCamera = false;
     let activeFingersCount = 0;
-    let zeroFingerStreak = 0;
-    let readyForSpreadFromZero = true;
+    let lowFingerStreak = 0;
+    let readyForSpreadFromLow = true;
 
     function setDebug(message) { debugInfo.textContent = message; }
 
@@ -302,8 +302,8 @@
           if (releaseFrames > 0) currentState = 2;
           else currentState = 0;
           activeFingersCount = 0;
-          zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
-          if (zeroFingerStreak >= 1) readyForSpreadFromZero = true;
+          lowFingerStreak = Math.min(lowFingerStreak + 1, 10);
+          if (lowFingerStreak >= 1) readyForSpreadFromLow = true;
           setDebug("Camera Active. Show your hand!");
         }
         return;
@@ -382,10 +382,10 @@
         }
         const avgDist = sumDistToCenter / activeFingersCount;
 
-        if (readyForSpreadFromZero && activeFingersCount >= 3) {
+        if (readyForSpreadFromLow && activeFingersCount > 3) {
           triggerSplash(interactionCenter);
-          readyForSpreadFromZero = false;
-          zeroFingerStreak = 0;
+          readyForSpreadFromLow = false;
+          lowFingerStreak = 0;
         } else if (activeFingersCount >= 2 && avgDist < 0.08) {
           currentState = 1;
           releaseFrames = 0;
@@ -399,11 +399,11 @@
         else currentState = 0;
       }
       
-      if (activeFingersCount === 0) {
-        zeroFingerStreak = Math.min(zeroFingerStreak + 1, 10);
-        if (zeroFingerStreak >= 1) readyForSpreadFromZero = true;
+      if (activeFingersCount <= 2) {
+        lowFingerStreak = Math.min(lowFingerStreak + 1, 10);
+        if (lowFingerStreak >= 1) readyForSpreadFromLow = true;
       } else {
-        zeroFingerStreak = 0;
+        lowFingerStreak = 0;
       }
 
       setDebug(`Fingers: ${activeFingersCount} | State: ${currentState === 0 ? "Move" : currentState === 1 ? "GRAB" : "SPLASH!"} | Dist: ${activeFingersCount > 0 ? (sumDistToCenter / activeFingersCount).toFixed(3) : "0.000"}`);
